@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>우주 핀볼 뽑기 게임</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap');
+    html, body {
+      width: 100vw; height: 100vh; margin: 0; padding: 0;
+      box-sizing: border-box;
+      overflow: hidden;
+      font-family: 'Orbitron', sans-serif;
+      background: radial-gradient(ellipse at bottom, #1b2735 0%, #090a0f 100%);
+      color: #fff;
+    }
+    body::before {
+      content: '';
+      position: fixed;
+      top:0; left:0; right:0; bottom:0;
+      background: url('https://images.unsplash.com/photo-1462331940025-496dfbfc7564?auto=format&fit=crop&w=1920&q=80') center/cover no-repeat;
+      opacity: 0.25;
+      z-index: 0;
+      pointer-events: none;
+    }
+    #ui-panel {
+      position: absolute;
+      left: 30px; top: 30px; z-index: 2;
+      background: rgba(30, 30, 60, 0.8); padding: 16px 24px; border-radius: 18px;
+      box-shadow: 0 4px 24px 2px #000a;
+      max-width: 350px;
+    }
+    #ui-panel select, #ui-panel input[type=number], #ui-panel button {
+      font-size: 1.1em; margin: 5px 0; padding: 5px 8px; border-radius: 6px; border: none;
+    }
+    #ui-panel button {
+      background: #0ff; color: #222; font-weight: bold; cursor: pointer; margin-top: 8px;
+      transition: background 0.2s;
+    }
+    #ui-panel button:hover { background: #0cc; }
+    #canvas-container {
+      position: absolute;
+      right: 0; top: 0; bottom: 0; left: 0;
+      z-index: 1;
+      display: flex; align-items: center; justify-content: center;
+    }
+    canvas {
+      background: transparent;
+      display: block;
+      margin: auto;
+      box-shadow: 0 0 90px 5px #042a;
+      border-radius: 24px;
+    }
+    #result {
+      margin-top: 10px;
+      color: #ffd700;
+      font-size: 1.4em;
+      font-weight: bold;
+      letter-spacing: 1px;
+      text-shadow: 0 0 8px #fff, 0 0 18px #0ff3;
+    }
+    #credit {
+      position: absolute; bottom: 12px; right: 24px;
+      color: #fff7; z-index: 3; font-size: 0.9em;
+      text-shadow: 0 0 6px #000a;
+    }
+  </style>
+</head>
+<body>
+  <div id="ui-panel">
+    <h2>우주 핀볼 뽑기</h2>
+    <label>핀볼 갯수:
+      <input type="number" id="ball-count" min="2" max="12" value="5">
+    </label><br>
+    <label>맵 종류:
+      <select id="map-type">
+        <option value="0">은하수 미궁</option>
+        <option value="1">블랙홀 로드</option>
+        <option value="2">유성우 필드</option>
+        <option value="3">행성 터널</option>
+        <option value="4">우주정거장</option>
+      </select>
+    </label><br>
+    <label>당첨 순서:
+      <select id="winner-order">
+        <option value="last">마지막 사람</option>
+        <option value="first">첫번째 사람</option>
+      </select>
+    </label><br>
+    <button id="start-btn">핀볼 발사!</button>
+    <div id="result"></div>
+  </div>
+  <div id="canvas-container">
+    <canvas id="pinball-canvas" width="420" height="680"></canvas>
+  </div>
+  <div id="credit">우주 핀볼 뽑기 © 2025</div>
+  <script>
+    const canvas = document.getElementById('pinball-canvas');
+    const ctx = canvas.getContext('2d');
+    const resultDiv = document.getElementById('result');
+    const startBtn = document.getElementById('start-btn');
+    const ballCountInput = document.getElementById('ball-count');
+    const mapTypeInput = document.getElementById('map-type');
+    const winnerOrderInput = document.getElementById('winner-order');
+    const W = canvas.width, H = canvas.height;
+
+    const starBg = [];
+    for (let i = 0; i < 180; i++) {
+      starBg.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: Math.random() * 1.2 + 0.3,
+        a: Math.random() * 2 * Math.PI,
+        s: Math.random() * 0.5 + 0.1
+      });
+    }
+
+    // 핀볼 맵 5종류
+    function generateMap(type, ballCount) {
+      // 각 맵은 bumper, wall, slot 구조
+      let bumpers = [], walls = [], slots = [];
+      if (type == 0) { // 은하수 미궁
+        // 3단 별 모양 범퍼 + 약간 곡선 벽
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 5; j++) {
+            bumpers.push({
+              x: W/2 + Math.cos(j*2*Math.PI/5 + Math.PI/5*i) * (90 + i*42),
+              y: 130 + i*110 + Math.sin(j*2*Math.PI/5 + Math.PI/5*i) * (40 + i*16),
+              r: 21 - i*3
+            });
+          }
+        }
+        walls.push({x1: 40, y1: 100, x2: 40, y2: H-60, curve: -30});
+        walls.push({x1: W-40, y1: 100, x2: W-40, y2: H-60, curve: 30});
+      } else if (type == 1) { // 블랙홀 로드
+        // 중심에 블랙홀 범퍼 + 여러 원형 범퍼
+        bumpers.push({x: W/2, y: H/2-40, r: 43}); // 블랙홀
+        for (let i = 0; i < 9; i++) {
+          bumpers.push({
+            x: W/2 + Math.cos(i*2*Math.PI/9) * 100,
+            y: H/2-40 + Math.sin(i*2*Math.PI/9) * 62,
+            r: 15
+          });
+          if (i%2==0)
+            bumpers.push({
+              x: W/2 + Math.cos(i*2*Math.PI/9+Math.PI/9) * 63,
+              y: H/2-40 + Math.sin(i*2*Math.PI/9+Math.PI/9) * 38,
+              r: 8
+            });
+        }
+        walls.push({x1: 30, y1: 80, x2: 30, y2: H-60, curve: -25});
+        walls.push({x1: W-30, y1: 80, x2: W-30, y2: H-60, curve: 25});
+      } else if (type == 2) { // 유성우 필드
+        // 사선 meteor 벽+작은 범퍼 다수
+        for (let i = 0; i < 10; i++) {
+          bumpers.push({
+            x: 80 + (i%2)*220 + Math.random()*12,
+            y: 120 + i*45 + Math.random()*13,
+            r: 6 + Math.random()*6
+          });
+        }
+        walls.push({x1: 50, y1: 100, x2: 110, y2: H-100, curve: -10});
+        walls.push({x1: W-50, y1: 100, x2: W-110, y2: H-100, curve: 10});
+      } else if (type == 3) { // 행성 터널
+        // 양쪽에 행성 범퍼, 중앙 터널(벽)
+        for (let i = 0; i < 4; i++) {
+          bumpers.push({
+            x: 80, y: 170+i*120, r: 20 + ((i%2)*8)
+          });
+          bumpers.push({
+            x: W-80, y: 170+i*120, r: 20 + ((i%2)*8)
+          });
+        }
+        walls.push({x1: W/2-35, y1: 110, x2: W/2-35, y2: H-60, curve: 0});
+        walls.push({x1: W/2+35, y1: 110, x2: W/2+35, y2: H-60, curve: 0});
+        walls.push({x1: 30, y1: 100, x2: 30, y2: H-60, curve: -15});
+        walls.push({x1: W-30, y1: 100, x2: W-30, y2: H-60, curve: 15});
+      } else if (type == 4) { // 우주정거장
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 4; j++) {
+            bumpers.push({
+              x: 80 + j*90 + (i%2)*45,
+              y: 140 + i*110,
+              r: 12
+            });
+          }
+        }
+        walls.push({x1: 38, y1: 90, x2: 38, y2: H-60, curve: -22});
+        walls.push({x1: W-38, y1: 90, x2: W-38, y2: H-60, curve: 22});
+      }
+      // 슬롯
+      for (let i = 0; i < ballCount; i++) {
+        slots.push({
+          x: 35 + (W-70) * i/(ballCount-1),
+          y: H-34,
+          w: (W-70)/ballCount * 0.9,
+        });
+      }
+      return {bumpers, walls, slots};
+    }
+
+    function drawStars() {
+      for (let star of starBg) {
+        ctx.save();
+        ctx.globalAlpha = 0.5 + 0.4*Math.sin(Date.now()/700 + star.a);
+        ctx.beginPath();
+        ctx.arc(star.x, star.y, star.r, 0, 2 * Math.PI);
+        ctx.fillStyle = '#fff';
+        ctx.shadowColor = '#0ff';
+        ctx.shadowBlur = 4;
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    function drawMap(map) {
+      // 벽
+      ctx.save();
+      ctx.strokeStyle = '#0ff';
+      ctx.lineWidth = 8;
+      for (let w of map.walls) {
+        ctx.beginPath();
+        ctx.moveTo(w.x1, w.y1);
+        if (w.curve) {
+          ctx.quadraticCurveTo(
+            (w.x1 + w.x2) / 2 + w.curve, (w.y1 + w.y2) / 2,
+            w.x2, w.y2
+          );
+        } else {
+          ctx.lineTo(w.x2, w.y2);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 범퍼
+      for (let b of map.bumpers) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, 2*Math.PI);
+        ctx.fillStyle = ctx.createRadialGradient(b.x, b.y, b.r*0.3, b.x, b.y, b.r);
+        ctx.fillStyle.addColorStop(0, '#fff');
+        ctx.fillStyle.addColorStop(0.4, '#0ff');
+        ctx.fillStyle.addColorStop(1, '#0ac');
+        ctx.shadowColor = '#fff';
+        ctx.shadowBlur = 15;
+        ctx.fill();
+        ctx.restore();
+      }
+      // 슬롯
+      for (let sl of map.slots) {
+        ctx.save();
+        ctx.globalAlpha = 0.7;
+        ctx.fillStyle = '#222';
+        ctx.fillRect(sl.x-sl.w/2, sl.y, sl.w, 30);
+        ctx.strokeStyle = '#ffd700';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(sl.x-sl.w/2, sl.y, sl.w, 30);
+        ctx.restore();
+      }
+    }
+
+    // 핀볼 물리
+    function simulatePinballs(map, nBalls, onFinish) {
+      let balls = [];
+      let slotOrder = Array.from({length: nBalls}, (_, i) => i);
+      // 섞기
+      for (let i = nBalls-1; i > 0; i--) {
+        let j = Math.floor(Math.random() * (i+1));
+        [slotOrder[i], slotOrder[j]] = [slotOrder[j], slotOrder[i]];
+      }
+      for (let i = 0; i < nBalls; i++) {
+        balls.push({
+          x: W/2 - (nBalls-1)*12 + i*24 + (Math.random()*10-5),
+          y: 70,
+          vx: (Math.random()-0.5)*2.5,
+          vy: Math.random()*1.5+1.7,
+          r: 13,
+          color: `hsl(${Math.floor(360*i/nBalls)},90%,60%)`,
+          slotIdx: slotOrder[i],
+          stopped: false
+        });
+      }
+      let finished = 0;
+      function step() {
+        ctx.clearRect(0, 0, W, H);
+        drawStars();
+        drawMap(map);
+
+        // draw slot numbers
+        ctx.save();
+        ctx.font = "bold 1.3em Orbitron, sans-serif";
+        ctx.textAlign = "center";
+        for (let i = 0; i < map.slots.length; i++) {
+          ctx.fillStyle = "#ffd700";
+          ctx.fillText(i+1, map.slots[i].x, map.slots[i].y + 25);
+        }
+        ctx.restore();
+
+        // Draw balls
+        for (let i = 0; i < balls.length; i++) {
+          let ball = balls[i];
+          if (!ball.stopped) {
+            // 중력
+            ball.vy += 0.13;
+            // 벽 충돌
+            for (let w of map.walls) {
+              let px = (ball.x-w.x1)/(w.x2-w.x1);
+              if (px < 0 || px > 1) continue;
+              let wy = w.y1 + (w.y2-w.y1)*px;
+              let wx = w.x1 + (w.x2-w.x1)*px;
+              if (w.curve) {
+                let cx = (w.x1+w.x2)/2 + w.curve;
+                let cy = (w.y1+w.y2)/2;
+                // Quadratic bezier point
+                let t = px;
+                wx = (1-t)*(1-t)*w.x1 + 2*(1-t)*t*cx + t*t*w.x2;
+                wy = (1-t)*(1-t)*w.y1 + 2*(1-t)*t*cy + t*t*w.y2;
+              }
+              let dist = Math.abs(ball.x-wx)+Math.abs(ball.y-wy);
+              if (Math.abs(ball.x-wx) < ball.r+6 && Math.abs(ball.y-wy) < ball.r+6) {
+                // 반사
+                ball.vx *= -0.75 + Math.random()*0.07;
+                ball.x += ball.vx*2;
+                ball.vy *= 0.85;
+              }
+            }
+            // 범퍼 충돌
+            for (let b of map.bumpers) {
+              let dx = ball.x-b.x, dy = ball.y-b.y;
+              let d2 = dx*dx + dy*dy;
+              let rSum = ball.r+b.r;
+              if (d2 < rSum*rSum) {
+                let d = Math.sqrt(d2) || 1;
+                let nx = dx/d, ny = dy/d;
+                // 반사
+                ball.vx += nx*(Math.random()*2+0.6);
+                ball.vy += ny*(Math.random()*2+0.2);
+                ball.x += nx*2;
+                ball.y += ny*2;
+              }
+            }
+            // 공끼리 충돌
+            for (let j = 0; j < balls.length; j++) if (i !== j) {
+              let other = balls[j];
+              let dx = ball.x-other.x, dy = ball.y-other.y;
+              let d2 = dx*dx + dy*dy;
+              let minDist = ball.r+other.r-1;
+              if (d2 < minDist*minDist) {
+                let d = Math.sqrt(d2)||1;
+                let nx = dx/d, ny = dy/d;
+                // 반사
+                let mix = 0.6;
+                ball.vx += nx*mix; ball.vy += ny*mix;
+                other.vx -= nx*mix; other.vy -= ny*mix;
+              }
+            }
+            // 위치 갱신
+            ball.x += ball.vx;
+            ball.y += ball.vy;
+            // 바닥 슬롯 충돌 판정
+            for (let si = 0; si < map.slots.length; si++) {
+              let s = map.slots[si];
+              if (
+                  ball.y+ball.r > s.y &&
+                  ball.x > s.x-s.w/2+7 &&
+                  ball.x < s.x+s.w/2-7
+              ) {
+                ball.y = s.y- ball.r;
+                ball.vx *= 0.7;
+                ball.vy *= -0.35;
+                if (Math.abs(ball.vy) < 2.2 && Math.abs(ball.vx) < 0.7) {
+                  ball.stopped = true;
+                  ball.y = s.y- ball.r+1;
+                  ball.x = s.x;
+                  ball.slot = si;
+                  finished++;
+                  // 소리효과
+                  let snd = new AudioContext();
+                  let o = snd.createOscillator();
+                  o.type = "triangle";
+                  o.frequency.value = 240 + si*44;
+                  o.connect(snd.destination);
+                  o.start();
+                  o.stop(snd.currentTime+0.12);
+                }
+              }
+            }
+            // 좌우 벽
+            if (ball.x < ball.r+8) { ball.x = ball.r+8; ball.vx = Math.abs(ball.vx)*0.7; }
+            if (ball.x > W-ball.r-8) { ball.x = W-ball.r-8; ball.vx = -Math.abs(ball.vx)*0.7; }
+          }
+          // Draw ball
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(ball.x, ball.y, ball.r, 0, 2*Math.PI);
+          ctx.fillStyle = ball.color;
+          ctx.shadowColor = "#fff";
+          ctx.shadowBlur = ball.stopped ? 18 : 6;
+          ctx.fill();
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = ball.stopped ? 3 : 1.1;
+          ctx.stroke();
+          ctx.restore();
+
+          // 번호 표시
+          ctx.save();
+          ctx.font = "bold 1.2em Orbitron, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = "#222";
+          ctx.globalAlpha = 0.7;
+          ctx.fillText(ball.slotIdx+1, ball.x, ball.y+2);
+          ctx.restore();
+        }
+        if (finished === nBalls) {
+          // 슬롯별로 slotIdx와 슬롯번호 매핑
+          let resultOrder = balls.slice().sort((a, b) => a.slot - b.slot).map(b => b.slotIdx+1);
+          onFinish(resultOrder);
+        } else {
+          requestAnimationFrame(step);
+        }
+      }
+      step();
+    }
+
+    function animateIdle(map) {
+      ctx.clearRect(0, 0, W, H);
+      drawStars();
+      drawMap(map);
+      ctx.save();
+      ctx.font = "bold 2em Orbitron, sans-serif";
+      ctx.textAlign = "center";
+      ctx.globalAlpha = 0.7;
+      ctx.fillStyle = "#fff";
+      ctx.fillText("핀볼 뽑기 준비!", W/2, 65);
+      ctx.restore();
+    }
+
+    let idleAnim;
+    function showIdle() {
+      const nBalls = Math.max(2, Math.min(12, parseInt(ballCountInput.value)));
+      let map = generateMap(parseInt(mapTypeInput.value), nBalls);
+      function idleLoop() {
+        animateIdle(map);
+        idleAnim = requestAnimationFrame(idleLoop);
+      }
+      idleLoop();
+    }
+
+    startBtn.onclick = function() {
+      cancelAnimationFrame(idleAnim);
+      resultDiv.textContent = '';
+      const nBalls = Math.max(2, Math.min(12, parseInt(ballCountInput.value)));
+      let map = generateMap(parseInt(mapTypeInput.value), nBalls);
+      simulatePinballs(map, nBalls, (slotOrder) => {
+        let winnerIdx = winnerOrderInput.value === 'last' ? slotOrder.length-1 : 0;
+        let winner = slotOrder[winnerIdx];
+        let msg = `🎉 당첨: ${winner}번! (${winnerOrderInput.value === 'last' ? '마지막' : '첫번째'} 슬롯)`;
+        resultDiv.innerHTML = msg + "<br><small>순서: " + slotOrder.map((n,i)=>i+1+": "+n).join(", ") + "</small>";
+      });
+    };
+
+    ballCountInput.oninput = showIdle;
+    mapTypeInput.oninput = showIdle;
+    winnerOrderInput.oninput = showIdle;
+
+    // 최초
+    showIdle();
+  </script>
+</body>
+</html>
